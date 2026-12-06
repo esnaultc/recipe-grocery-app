@@ -5,6 +5,7 @@
 # - import recipe / export recipe
 # and then convert to android app
 
+import os
 import re
 import sqlite3
 import flet as ft
