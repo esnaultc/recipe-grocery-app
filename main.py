@@ -5,6 +5,7 @@
 # - import recipe / export recipe
 # and then convert to android app
 
+import json
 import os
 import re
 import sqlite3
@@ -73,6 +74,45 @@ def init_db():
                 ],
             )
 
+def export_recipes_to_json() -> str:
+    data = []
+    for r_id, title, instructions in get_recipes():
+        ingredients = [
+            {"name": name, "quantity": qty}
+            for _, name, qty in get_recipe_ingredients(r_id)
+        ]
+        data.append({
+            "title": title,
+            "instructions": instructions or "",
+            "ingredients": ingredients,
+        })
+    return json.dumps(data, indent=2)
+
+
+def import_recipes_from_json(raw_json: str) -> int:
+    records = json.loads(raw_json)
+    if not isinstance(records, list):
+        raise ValueError("JSON root must be a list of recipes.")
+
+    existing_titles = {title.strip().lower() for _, title, _ in get_recipes()}
+    imported_count = 0
+
+    for item in records:
+        title = str(item.get("title", "")).strip()
+        if not title or title.lower() in existing_titles:
+            continue
+        instructions = str(item.get("instructions", "")).strip()
+        ingredients = [
+            (str(ing.get("name", "")).strip(), str(ing.get("quantity", "")).strip())
+            for ing in item.get("ingredients", [])
+            if str(ing.get("name", "")).strip()
+        ]
+        add_recipe_to_db(title, instructions, ingredients)
+        existing_titles.add(title.lower())
+        imported_count += 1
+
+    return imported_count
+    
 
 def get_recipes():
     with sqlite3.connect(DB_PATH) as conn:
@@ -510,6 +550,7 @@ def main(page: ft.Page):
             recipes_column.controls.append(card)
         page.update()
 
+
     recipes_view = ft.Column(
         expand=True,
         visible=True,
@@ -518,13 +559,34 @@ def main(page: ft.Page):
                 alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
                 controls=[
                     ft.Text("My Recipes", weight=ft.FontWeight.BOLD, size=18),
-                    ft.FilledButton("New Recipe", icon=ft.Icons.ADD, on_click=open_new_recipe_dialog),
+                    ft.Row(
+                        spacing=4,
+                        controls=[
+                            ft.IconButton(
+                                icon=ft.Icons.UPLOAD_FILE,
+                                tooltip="Import JSON",
+                                on_click=lambda _: import_picker.pick_files(
+                                    allowed_extensions=["json"],
+                                    allow_multiple=False,
+                                ),
+                            ),
+                            ft.IconButton(
+                                icon=ft.Icons.DOWNLOAD,
+                                tooltip="Export JSON",
+                                on_click=lambda _: export_picker.save_file(
+                                    file_name="recipes_backup.json",
+                                    allowed_extensions=["json"],
+                                ),
+                            ),
+                            ft.FilledButton("New Recipe", icon=ft.Icons.ADD, on_click=open_new_recipe_dialog),
+                        ],
+                    ),
                 ],
             ),
             recipes_column,
         ],
     )
-
+    
     def on_nav_change(e):
         is_recipes = e.control.selected_index == 0
         recipes_view.visible = is_recipes
@@ -552,7 +614,32 @@ def main(page: ft.Page):
     )
     refresh_recipes()
     refresh_groceries()
+    
+    def on_export_result(e: ft.FilePickerResultEvent):
+        if not e.path:
+            return
+        try:
+            with open(e.path, "w", encoding="utf-8") as f:
+                f.write(export_recipes_to_json())
+            notify("Exported recipes backup!")
+        except Exception as ex:
+            notify(f"Export failed: {ex}")
 
+    def on_import_result(e: ft.FilePickerResultEvent):
+        if not e.files:
+            return
+        try:
+            with open(e.files[0].path, "r", encoding="utf-8") as f:
+                count = import_recipes_from_json(f.read())
+            refresh_recipes()
+            notify(f"Imported {count} new recipe(s)!")
+        except Exception as ex:
+            notify(f"Import failed: {ex}")
+
+    export_picker = ft.FilePicker(on_result=on_export_result)
+    import_picker = ft.FilePicker(on_result=on_import_result)
+    page.overlay.extend([export_picker, import_picker])
+    
 
 if __name__ == "__main__":
     ft.run(main)
