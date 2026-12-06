@@ -240,7 +240,7 @@ def main(page: ft.Page):
     init_db()
     page.title = "Recipe & Grocery List"
     page.theme_mode = ft.ThemeMode.LIGHT
-    page.padding = 16
+    page.padding = ft.padding.only(left=16, right=16, top=24, bottom=8)
 
     snack_bar = ft.SnackBar(content=ft.Text(""))
     page.overlay.append(snack_bar)
@@ -607,11 +607,15 @@ def main(page: ft.Page):
     )
 
     page.add(
-        ft.Stack(
+    ft.SafeArea(
+        expand=True,
+        content=ft.Stack(
             expand=True,
             controls=[recipes_view, grocery_view],
-        )
+        ),
     )
+    )
+
     refresh_recipes()
     refresh_groceries()
     
