@@ -247,13 +247,13 @@ def main(page: ft.Page):
 
         def on_clear_all(e):
             confirm_action("Clear Grocery List?", "Remove all items from your grocery list?", lambda: (clear_all_groceries(), refresh_groceries(), notify("Cleared entire grocery list.")))
-
+    
         async def on_copy_groceries(e):
             text = format_grocery_list_for_clipboard()
             if not text:
                 notify("Grocery list is empty.")
                 return
-            await page.set_clipboard(text)
+            await ft.Clipboard().set(text)
             notify("Copied grocery list to clipboard!")
 
         grocery_view = ft.Column(
@@ -381,7 +381,7 @@ def main(page: ft.Page):
                 page.update()
 
             async def copy_json(e):
-                await page.set_clipboard(j_field.value)
+                await ft.Clipboard().set(j_field.value)
                 notify("Copied recipes JSON to clipboard!")
 
             def import_text(e):
