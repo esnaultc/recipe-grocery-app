@@ -240,7 +240,7 @@ def main(page: ft.Page):
     init_db()
     page.title = "Recipe & Grocery List"
     page.theme_mode = ft.ThemeMode.LIGHT
-    page.padding = ft.padding.only(left=16, right=16, top=24, bottom=8)
+    page.padding = ft.Padding.only(left=16, right=16, top=24, bottom=8)
 
     snack_bar = ft.SnackBar(content=ft.Text(""))
     page.overlay.append(snack_bar)
