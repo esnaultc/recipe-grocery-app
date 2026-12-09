@@ -1,0 +1,206 @@
+import json
+import flet as ft
+import helper
+
+
+def confirm_action(ctx, title: str, message: str, on_confirm):
+    page = ctx["page"]
+
+    def close(e=None):
+        dialog.open = False
+        page.update()
+
+    def handle_confirm(e):
+        close()
+        on_confirm()
+
+    dialog = ft.AlertDialog(
+        title=ft.Text(title),
+        content=ft.Text(message),
+        actions=[
+            ft.TextButton("Cancel", on_click=close),
+            ft.FilledButton(
+                "Confirm",
+                on_click=handle_confirm,
+                style=ft.ButtonStyle(bgcolor=ft.Colors.RED_600, color=ft.Colors.WHITE),
+            ),
+        ],
+    )
+    ctx["show_dialog"](dialog)
+
+
+def open_recipe_form(ctx, on_saved, recipe_id=None, title="", instructions=""):
+    page = ctx["page"]
+    ing_text = ""
+    if recipe_id is not None:
+        ing_text = helper.format_ingredients(helper.get_recipe_ingredients(recipe_id))
+
+    title_field = ft.TextField(label="Recipe Title", value=title)
+    ing_field = ft.TextField(
+        label="Ingredients (one per line: Name, Qty)",
+        hint_text="Chicken breast, 1 lb\nOlive oil, 2 tbsp",
+        value=ing_text,
+        multiline=True,
+        min_lines=4,
+    )
+    inst_field = ft.TextField(
+        label="Instructions",
+        value=instructions or "",
+        multiline=True,
+        min_lines=2,
+    )
+
+    def close(e=None):
+        dialog.open = False
+        page.update()
+
+    def save(e):
+        new_title = title_field.value.strip()
+        if not new_title:
+            return
+        parsed = helper.parse_ingredients(ing_field.value)
+        if recipe_id is None:
+            helper.add_recipe_to_db(new_title, inst_field.value.strip(), parsed)
+        else:
+            helper.update_recipe(recipe_id, new_title, inst_field.value.strip(), parsed)
+        on_saved()
+        close()
+        ctx["notify"](f"Saved '{new_title}'!")
+
+    dialog = ft.AlertDialog(
+        title=ft.Text("New Recipe" if recipe_id is None else "Edit Recipe"),
+        content=ft.Column(
+            tight=True,
+            scroll=ft.ScrollMode.AUTO,
+            controls=[title_field, ing_field, inst_field],
+        ),
+        actions=[
+            ft.TextButton("Cancel", on_click=close),
+            ft.FilledButton("Save", on_click=save),
+        ],
+    )
+    ctx["show_dialog"](dialog)
+
+
+def open_recipe_dialog(
+    ctx,
+    recipe_id: int,
+    title: str,
+    instructions: str,
+    on_recipes_changed,
+    on_groceries_changed,
+):
+    page = ctx["page"]
+    checkboxes = [
+        ft.Checkbox(
+            label=f"{name} ({qty})" if qty else name,
+            value=True,
+            data=(name, qty),
+        )
+        for _, name, qty in helper.get_recipe_ingredients(recipe_id)
+    ]
+
+    def close(e=None):
+        dialog.open = False
+        page.update()
+
+    def on_delete(e):
+        def do_delete():
+            helper.delete_recipe(recipe_id)
+            on_recipes_changed()
+            close()
+            ctx["notify"](f"Deleted '{title}'.")
+
+        confirm_action(
+            ctx,
+            "Delete Recipe?",
+            f"Are you sure you want to delete '{title}'?",
+            do_delete,
+        )
+
+    def on_edit(e):
+        close()
+        open_recipe_form(ctx, on_recipes_changed, recipe_id, title, instructions)
+
+    def send_selected(e):
+        selected = [cb.data for cb in checkboxes if cb.value]
+        if selected:
+            helper.add_grocery_items(selected)
+            on_groceries_changed()
+            ctx["notify"](f"Added {len(selected)} item(s) to grocery list!")
+        close()
+
+    dialog = ft.AlertDialog(
+        title=ft.Text(title),
+        content=ft.Column(
+            tight=True,
+            scroll=ft.ScrollMode.AUTO,
+            controls=[
+                ft.Text("Uncheck items you already have:", weight=ft.FontWeight.BOLD),
+                *checkboxes,
+                ft.Divider(),
+                ft.Text("Instructions:", weight=ft.FontWeight.BOLD),
+                ft.Text(instructions or "No instructions provided."),
+            ],
+        ),
+        actions=[
+            ft.TextButton(
+                "Delete",
+                on_click=on_delete,
+                style=ft.ButtonStyle(color=ft.Colors.RED_600),
+            ),
+            ft.TextButton("Edit", on_click=on_edit),
+            ft.TextButton("Cancel", on_click=close),
+            ft.FilledButton("Add Selected to List", on_click=send_selected),
+        ],
+    )
+    ctx["show_dialog"](dialog)
+
+
+def open_import_dialog(ctx, on_imported):
+    page = ctx["page"]
+    json_field = ft.TextField(
+        label="Paste recipes JSON",
+        multiline=True,
+        min_lines=6,
+        max_lines=12,
+    )
+    dup_mode = ft.RadioGroup(
+        value="skip",
+        content=ft.Row(
+            controls=[
+                ft.Radio(value="skip", label="Skip duplicates"),
+                ft.Radio(value="overwrite", label="Overwrite"),
+            ]
+        ),
+    )
+
+    def close(e=None):
+        dialog.open = False
+        page.update()
+
+    def do_import(e):
+        raw = json_field.value.strip()
+        if not raw:
+            return
+        try:
+            added, updated, skipped = helper.import_recipes_from_json(
+                raw,
+                on_duplicate=dup_mode.value or "skip",
+            )
+        except (json.JSONDecodeError, ValueError) as err:
+            ctx["notify"](f"Invalid JSON: {err}")
+            return
+        on_imported()
+        close()
+        ctx["notify"](f"Added {added}, updated {updated}, skipped {skipped}.")
+
+    dialog = ft.AlertDialog(
+        title=ft.Text("Import Recipes"),
+        content=ft.Column(tight=True, controls=[dup_mode, json_field]),
+        actions=[
+            ft.TextButton("Cancel", on_click=close),
+            ft.FilledButton("Import", on_click=do_import),
+        ],
+    )
+    ctx["show_dialog"](dialog)

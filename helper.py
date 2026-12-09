@@ -225,4 +225,16 @@ def clear_all_groceries():
         conn.execute("DELETE FROM grocery_items")
 
 
+def parse_ingredients(text: str) -> list[tuple[str, str]]:
+    items = []
+    for line in text.splitlines():
+        if not line.strip():
+            continue
+        parts = [p.strip() for p in line.split(",", 1)]
+        items.append((parts[0], parts[1] if len(parts) > 1 else ""))
+    return items
+
+
+def format_ingredients(rows) -> str:
+    return "\n".join(f"{name}, {qty}" if qty else name for _, name, qty in rows)
   
