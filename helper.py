@@ -150,19 +150,20 @@ def delete_recipe(recipe_id: int):
 def export_recipes_to_json() -> str:
     data = []
     for r_id, title, instructions, tags in get_recipes():
-        ingredients = [
-            {"name": name, "quantity": qty or ""}
+        item = {"title": title}
+        tag_list = [t.strip() for t in tags.split(",") if t.strip()]
+        if tag_list:
+            item["tags"] = tag_list
+        if instructions and instructions.strip():
+            item["instructions"] = instructions.strip()
+        ings = [
+            f"{name}, {qty}" if qty else name
             for _, name, qty in get_recipe_ingredients(r_id)
         ]
-        data.append(
-            {
-                "title": title,
-                "tags": [t.strip() for t in tags.split(",") if t.strip()],
-                "instructions": instructions or "",
-                "ingredients": ingredients,
-            }
-        )
-    return json.dumps(data, indent=2)
+        if ings:
+            item["ingredients"] = ings
+        data.append(item)
+    return json.dumps(data, separators=(",", ":"), ensure_ascii=False)
 
 def find_recipe_id_by_title(title: str) -> int | None:
     with sqlite3.connect(DB_PATH) as conn:
@@ -196,14 +197,14 @@ def import_recipes_from_json(raw: str, on_duplicate: str = "skip") -> tuple[int,
         else:
             tags = str(raw_tags or "")
 
-        ingredients = []
-        for ing in item.get("ingredients", []):
-            if not isinstance(ing, dict):
-                continue
-            name = str(ing.get("name", "")).strip()
-            qty = str(ing.get("quantity", "")).strip()
-            if name:
-                ingredients.append((name, qty))
+        raw_ings = item.get("ingredients", [])
+        if isinstance(raw_ings, list):
+            lines = "\n".join(s for s in raw_ings if isinstance(s, str))
+            ingredients = parse_ingredients(lines)
+        else:
+            ingredients = []
+
+
 
         existing_id = find_recipe_id_by_title(title)
         if existing_id is None:
