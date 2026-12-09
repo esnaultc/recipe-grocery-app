@@ -20,6 +20,9 @@ def init_db():
                 instructions TEXT
             )
         """)
+        cols = [r[1] for r in conn.execute("PRAGMA table_info(recipes)").fetchall()]
+        if "tags" not in cols:
+            conn.execute("ALTER TABLE recipes ADD COLUMN tags TEXT DEFAULT ''")
         conn.execute("""
             CREATE TABLE IF NOT EXISTS recipe_ingredients (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -57,47 +60,96 @@ def init_db():
                 [(r2, "Corn tortillas", "1 pack"), (r2, "Black beans", "1 can"), (r2, "Avocado", "2"), (r2, "Salsa", "1 jar")],
             )
 
+def normalize_tags(raw: str) -> str:
+    seen = []
+    for part in raw.split(","):
+        tag = part.strip().lower()
+        if tag and tag not in seen:
+            seen.append(tag)
+    return ", ".join(seen)
+
+def get_all_tags() -> list[str]:
+    tags = set()
+    with sqlite3.connect(DB_PATH) as conn:
+        for (raw,) in conn.execute("SELECT COALESCE(tags, '') FROM recipes"):
+            for part in raw.split(","):
+                t = part.strip().lower()
+                if t:
+                    tags.add(t)
+    return sorted(tags)
+
 # recipe functions
 # ----------------
 
-def get_recipes():
+def get_recipes(query: str = "", tag: str = ""):
+    q = query.strip().lower()
+    want_tag = tag.strip().lower()
+    sql = """
+        SELECT DISTINCT r.id, r.title, r.instructions, COALESCE(r.tags, '')
+        FROM recipes r
+        LEFT JOIN recipe_ingredients ri ON ri.recipe_id = r.id
+        WHERE (? = '' OR LOWER(r.title) LIKE ? OR LOWER(ri.name) LIKE ?)
+        ORDER BY r.id DESC
+    """
+    like = f"%{q}%"
     with sqlite3.connect(DB_PATH) as conn:
-        return conn.execute("SELECT id, title, instructions FROM recipes ORDER BY id DESC").fetchall()
+        rows = conn.execute(sql, (q, like, like)).fetchall()
 
+    if not want_tag:
+        return rows
+    return [
+        row for row in rows
+        if want_tag in [t.strip().lower() for t in row[3].split(",") if t.strip()]
+    ]
 
 def get_recipe_ingredients(recipe_id: int):
     with sqlite3.connect(DB_PATH) as conn:
         return conn.execute("SELECT id, name, quantity FROM recipe_ingredients WHERE recipe_id = ?", (recipe_id,)).fetchall()
 
-
-def add_recipe_to_db(title: str, instructions: str, ingredients: list[tuple[str, str]]):
+def add_recipe_to_db(
+    title: str,
+    instructions: str,
+    ingredients: list[tuple[str, str]],
+    tags: str = "",
+):
     with sqlite3.connect(DB_PATH) as conn:
-        cur = conn.execute("INSERT INTO recipes (title, instructions) VALUES (?, ?)", (title, instructions))
-        rid = cur.lastrowid
+        cur = conn.execute(
+            "INSERT INTO recipes (title, instructions, tags) VALUES (?, ?, ?)",
+            (title, instructions, normalize_tags(tags)),
+        )
+        recipe_id = cur.lastrowid
         conn.executemany(
             "INSERT INTO recipe_ingredients (recipe_id, name, quantity) VALUES (?, ?, ?)",
-            [(rid, n, q) for n, q in ingredients],
+            [(recipe_id, name, qty) for name, qty in ingredients],
         )
 
-def update_recipe(recipe_id: int, title: str, instructions: str, ingredients: list[tuple[str, str]]):
+
+def update_recipe(
+    recipe_id: int,
+    title: str,
+    instructions: str,
+    ingredients: list[tuple[str, str]],
+    tags: str = "",
+):
     with sqlite3.connect(DB_PATH) as conn:
-        conn.execute("UPDATE recipes SET title = ?, instructions = ? WHERE id = ?", (title, instructions, recipe_id))
+        conn.execute(
+            "UPDATE recipes SET title = ?, instructions = ?, tags = ? WHERE id = ?",
+            (title, instructions, normalize_tags(tags), recipe_id),
+        )
         conn.execute("DELETE FROM recipe_ingredients WHERE recipe_id = ?", (recipe_id,))
         conn.executemany(
             "INSERT INTO recipe_ingredients (recipe_id, name, quantity) VALUES (?, ?, ?)",
-            [(recipe_id, n, q) for n, q in ingredients],
+            [(recipe_id, name, qty) for name, qty in ingredients],
         )
-
 
 def delete_recipe(recipe_id: int):
     with sqlite3.connect(DB_PATH) as conn:
         conn.execute("PRAGMA foreign_keys = ON")
         conn.execute("DELETE FROM recipes WHERE id = ?", (recipe_id,))
 
-
 def export_recipes_to_json() -> str:
     data = []
-    for r_id, title, instructions in get_recipes():
+    for r_id, title, instructions, tags in get_recipes():
         ingredients = [
             {"name": name, "quantity": qty or ""}
             for _, name, qty in get_recipe_ingredients(r_id)
@@ -105,12 +157,12 @@ def export_recipes_to_json() -> str:
         data.append(
             {
                 "title": title,
+                "tags": [t.strip() for t in tags.split(",") if t.strip()],
                 "instructions": instructions or "",
                 "ingredients": ingredients,
             }
         )
     return json.dumps(data, indent=2)
-
 
 def find_recipe_id_by_title(title: str) -> int | None:
     with sqlite3.connect(DB_PATH) as conn:
@@ -119,7 +171,6 @@ def find_recipe_id_by_title(title: str) -> int | None:
             (title.strip(),),
         ).fetchone()
         return row[0] if row else None
-
 
 def import_recipes_from_json(raw: str, on_duplicate: str = "skip") -> tuple[int, int, int]:
     if on_duplicate not in ("skip", "overwrite"):
@@ -139,6 +190,12 @@ def import_recipes_from_json(raw: str, on_duplicate: str = "skip") -> tuple[int,
         if not title:
             continue
         instructions = str(item.get("instructions", "")).strip()
+        raw_tags = item.get("tags", "")
+        if isinstance(raw_tags, list):
+            tags = ", ".join(str(t).strip() for t in raw_tags if str(t).strip())
+        else:
+            tags = str(raw_tags or "")
+
         ingredients = []
         for ing in item.get("ingredients", []):
             if not isinstance(ing, dict):
@@ -150,10 +207,10 @@ def import_recipes_from_json(raw: str, on_duplicate: str = "skip") -> tuple[int,
 
         existing_id = find_recipe_id_by_title(title)
         if existing_id is None:
-            add_recipe_to_db(title, instructions, ingredients)
+            add_recipe_to_db(title, instructions, ingredients, tags)
             added += 1
         elif on_duplicate == "overwrite":
-            update_recipe(existing_id, title, instructions, ingredients)
+            update_recipe(existing_id, title, instructions, ingredients, tags)
             updated += 1
         else:
             skipped += 1
@@ -166,7 +223,6 @@ def import_recipes_from_json(raw: str, on_duplicate: str = "skip") -> tuple[int,
 def get_grocery_items():
     with sqlite3.connect(DB_PATH) as conn:
         return conn.execute("SELECT id, name, quantity, is_checked FROM grocery_items ORDER BY is_checked ASC, id DESC").fetchall()
-
 
 def format_grocery_list_for_clipboard(include_checked: bool = False) -> str:
     lines = []
@@ -193,7 +249,6 @@ def merge_quantities(q1: str, q2: str) -> str:
             return f"{n1 + n2:g} {m1.group(2).strip()}".strip()
     return f"{q1} + {q2}"
 
-
 def add_grocery_items(items: list[tuple[str, str]]):
     with sqlite3.connect(DB_PATH) as conn:
         for name, qty in items:
@@ -209,21 +264,17 @@ def add_grocery_items(items: list[tuple[str, str]]):
             else:
                 conn.execute("INSERT INTO grocery_items (name, quantity, is_checked) VALUES (?, ?, 0)", (cname, cqty))
 
-
 def toggle_grocery_item(item_id: int, checked: bool):
     with sqlite3.connect(DB_PATH) as conn:
         conn.execute("UPDATE grocery_items SET is_checked = ? WHERE id = ?", (1 if checked else 0, item_id))
-
 
 def clear_checked_groceries():
     with sqlite3.connect(DB_PATH) as conn:
         conn.execute("DELETE FROM grocery_items WHERE is_checked = 1")
 
-
 def clear_all_groceries():
     with sqlite3.connect(DB_PATH) as conn:
         conn.execute("DELETE FROM grocery_items")
-
 
 def parse_ingredients(text: str) -> list[tuple[str, str]]:
     items = []
@@ -233,7 +284,6 @@ def parse_ingredients(text: str) -> list[tuple[str, str]]:
         parts = [p.strip() for p in line.split(",", 1)]
         items.append((parts[0], parts[1] if len(parts) > 1 else ""))
     return items
-
 
 def format_ingredients(rows) -> str:
     return "\n".join(f"{name}, {qty}" if qty else name for _, name, qty in rows)

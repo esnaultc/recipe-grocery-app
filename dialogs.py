@@ -29,13 +29,18 @@ def confirm_action(ctx, title: str, message: str, on_confirm):
     ctx["show_dialog"](dialog)
 
 
-def open_recipe_form(ctx, on_saved, recipe_id=None, title="", instructions=""):
+def open_recipe_form(ctx, on_saved, recipe_id=None, title="", instructions="", tags=""):
     page = ctx["page"]
     ing_text = ""
     if recipe_id is not None:
         ing_text = helper.format_ingredients(helper.get_recipe_ingredients(recipe_id))
 
     title_field = ft.TextField(label="Recipe Title", value=title)
+    tags_field = ft.TextField(
+        label="Tags (comma-separated)",
+        hint_text="main dish, quick, vegetarian",
+        value=tags or "",
+    )
     ing_field = ft.TextField(
         label="Ingredients (one per line: Name, Qty)",
         hint_text="Chicken breast, 1 lb\nOlive oil, 2 tbsp",
@@ -60,9 +65,9 @@ def open_recipe_form(ctx, on_saved, recipe_id=None, title="", instructions=""):
             return
         parsed = helper.parse_ingredients(ing_field.value)
         if recipe_id is None:
-            helper.add_recipe_to_db(new_title, inst_field.value.strip(), parsed)
+            helper.add_recipe_to_db(new_title, inst_field.value.strip(), parsed, tags_field.value)
         else:
-            helper.update_recipe(recipe_id, new_title, inst_field.value.strip(), parsed)
+            helper.update_recipe(recipe_id, new_title, inst_field.value.strip(), parsed, tags_field.value)
         on_saved()
         close()
         ctx["notify"](f"Saved '{new_title}'!")
@@ -72,7 +77,7 @@ def open_recipe_form(ctx, on_saved, recipe_id=None, title="", instructions=""):
         content=ft.Column(
             tight=True,
             scroll=ft.ScrollMode.AUTO,
-            controls=[title_field, ing_field, inst_field],
+            controls=[title_field, tags_field, ing_field, inst_field],
         ),
         actions=[
             ft.TextButton("Cancel", on_click=close),
@@ -89,6 +94,7 @@ def open_recipe_dialog(
     instructions: str,
     on_recipes_changed,
     on_groceries_changed,
+    tags: str = "",
 ):
     page = ctx["page"]
     checkboxes = [
@@ -120,7 +126,7 @@ def open_recipe_dialog(
 
     def on_edit(e):
         close()
-        open_recipe_form(ctx, on_recipes_changed, recipe_id, title, instructions)
+        open_recipe_form(ctx, on_recipes_changed, recipe_id, title, instructions, tags)
 
     def send_selected(e):
         selected = [cb.data for cb in checkboxes if cb.value]

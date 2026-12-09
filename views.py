@@ -110,18 +110,51 @@ def build_grocery_tab(ctx):
 def build_recipes_tab(ctx, on_groceries_changed):
     page = ctx["page"]
     recipes_column = ft.Column(spacing=10, scroll=ft.ScrollMode.AUTO, expand=True)
+    selected_tag = {"value": ""}
+    tags_row = ft.Row(spacing=6, scroll=ft.ScrollMode.AUTO)
+    search_field = ft.TextField(
+        label="Search title or ingredient",
+        dense=True,
+        prefix_icon=ft.Icons.SEARCH,
+        on_change=lambda e: refresh(),
+    )
+
+    def pick_tag(tag: str):
+        selected_tag["value"] = "" if selected_tag["value"] == tag else tag
+        refresh()
+
+    def rebuild_tag_chips():
+        tags_row.controls.clear()
+        all_tags = helper.get_all_tags()
+        if selected_tag["value"] and selected_tag["value"] not in all_tags:
+            selected_tag["value"] = ""
+        for tag in ["", *all_tags]:
+            tags_row.controls.append(
+                ft.Chip(
+                    label=ft.Text("All" if tag == "" else tag),
+                    selected=selected_tag["value"] == tag,
+                    on_select=lambda e, t=tag: pick_tag(t),
+                )
+            )
 
     def refresh():
+        rebuild_tag_chips()
         recipes_column.controls.clear()
-        for r_id, title, instructions in helper.get_recipes():
+        rows = helper.get_recipes(search_field.value or "", selected_tag["value"])
+        if not rows:
+            recipes_column.controls.append(
+                ft.Text("No matching recipes.", color=ft.Colors.GREY_600)
+            )
+        for r_id, title, instructions, tags in rows:
+            sub = tags if tags else "Tap to select ingredients & view steps"
             recipes_column.controls.append(
                 ft.Card(
                     content=ft.ListTile(
                         title=ft.Text(title, weight=ft.FontWeight.W_600),
-                        subtitle=ft.Text("Tap to select ingredients & view steps"),
+                        subtitle=ft.Text(sub),
                         trailing=ft.Icon(ft.Icons.CHEVRON_RIGHT),
-                        on_click=lambda e, rid=r_id, t=title, ins=instructions: open_recipe_dialog(
-                            ctx, rid, t, ins, refresh, on_groceries_changed
+                        on_click=lambda e, rid=r_id, t=title, ins=instructions, tg=tags: open_recipe_dialog(
+                            ctx, rid, t, ins, refresh, on_groceries_changed, tg
                         ),
                     )
                 )
@@ -162,6 +195,8 @@ def build_recipes_tab(ctx, on_groceries_changed):
                     ),
                 ],
             ),
+            search_field,
+            tags_row,
             recipes_column,
         ],
     )
