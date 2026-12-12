@@ -231,9 +231,9 @@ def open_grocery_tag_dialog(ctx, item_id: int, name: str, current_tags: str, on_
 
     existing_tags = helper.get_all_grocery_tags()
     quick_chips = [
-        ft.ActionChip(
+        ft.Chip(
             label=ft.Text(t),
-            on_click=lambda e, tg=t: toggle_existing_tag(tg),
+            on_select=lambda e, tg=t: toggle_existing_tag(tg),
         )
         for t in existing_tags
     ]
