@@ -94,8 +94,7 @@ def open_recipe_dialog(
     instructions: str,
     on_recipes_changed,
     on_groceries_changed,
-    tags: str = "",
-):
+    tags: str = "",):
     page = ctx["page"]
     checkboxes = [
         ft.Checkbox(
@@ -207,6 +206,58 @@ def open_import_dialog(ctx, on_imported):
         actions=[
             ft.TextButton("Cancel", on_click=close),
             ft.FilledButton("Import", on_click=do_import),
+        ],
+    )
+    ctx["show_dialog"](dialog)
+
+
+def open_grocery_tag_dialog(ctx, item_id: int, name: str, current_tags: str, on_saved):
+    page = ctx["page"]
+    tag_field = ft.TextField(
+        label="Tags (comma-separated)",
+        hint_text="store, later",
+        value=current_tags or "",
+        autofocus=True,
+    )
+
+    def toggle_existing_tag(tag: str):
+        current = [t.strip().lower() for t in tag_field.value.split(",") if t.strip()]
+        if tag in current:
+            current.remove(tag)
+        else:
+            current.append(tag)
+        tag_field.value = ", ".join(current)
+        page.update()
+
+    existing_tags = helper.get_all_grocery_tags()
+    quick_chips = [
+        ft.ActionChip(
+            label=ft.Text(t),
+            on_click=lambda e, tg=t: toggle_existing_tag(tg),
+        )
+        for t in existing_tags
+    ]
+
+    def close(e=None):
+        dialog.open = False
+        page.update()
+
+    def save(e):
+        helper.update_grocery_item_tags(item_id, tag_field.value)
+        on_saved()
+        close()
+
+    controls = [tag_field]
+    if quick_chips:
+        controls.append(ft.Text("Quick toggle existing tags:", size=12, color=ft.Colors.GREY_700))
+        controls.append(ft.Row(wrap=True, spacing=6, controls=quick_chips))
+
+    dialog = ft.AlertDialog(
+        title=ft.Text(f"Tags for {name}"),
+        content=ft.Column(tight=True, controls=controls),
+        actions=[
+            ft.TextButton("Cancel", on_click=close),
+            ft.FilledButton("Save", on_click=save),
         ],
     )
     ctx["show_dialog"](dialog)
