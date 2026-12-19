@@ -10,7 +10,7 @@ from views import build_grocery_tab, build_recipes_tab, build_tasks_tab
 def main(page: ft.Page):
     try:
         helper.init_db()
-        page.title = "Recipe & Grocery List"
+        page.title = "Home Dashboard"
         page.theme_mode = ft.ThemeMode.LIGHT
         page.padding = 16
 
