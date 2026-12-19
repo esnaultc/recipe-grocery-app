@@ -1,6 +1,7 @@
 import json
 import flet as ft
 import helper
+from datetime import date
 
 
 def confirm_action(ctx, title: str, message: str, on_confirm):
@@ -261,3 +262,79 @@ def open_grocery_tag_dialog(ctx, item_id: int, name: str, current_tags: str, on_
         ],
     )
     ctx["show_dialog"](dialog)
+
+
+    # recuring tasks form dialog box
+def open_task_form(
+    ctx,
+    on_saved,
+    task_id=None,
+    name="",
+    description="",
+    frequency_days=7,
+    due_date="",
+    ):
+    page = ctx["page"]
+    name_field = ft.TextField(label="Task Name", value=name, autofocus=True)
+    desc_field = ft.TextField(
+        label="Description (optional)",
+        value=description or "",
+        multiline=True,
+        min_lines=2,
+    )
+    freq_field = ft.TextField(
+        label="Repeat every (days)",
+        value=str(frequency_days),
+        keyboard_type=ft.KeyboardType.NUMBER,
+    )
+    due_field = ft.TextField(
+        label="Next Due Date (YYYY-MM-DD)",
+        value=due_date or date.today().isoformat(),
+    )
+
+    def close(e=None):
+        dialog.open = False
+        page.update()
+
+    def save(e):
+        clean_name = name_field.value.strip()
+        if not clean_name:
+            return
+        try:
+            freq = int(freq_field.value.strip())
+            if freq < 1:
+                raise ValueError
+        except ValueError:
+            ctx["notify"]("Frequency must be a positive number of days.")
+            return
+
+        target_due = due_field.value.strip() or date.today().isoformat()
+        try:
+            date.fromisoformat(target_due)
+        except ValueError:
+            ctx["notify"]("Use YYYY-MM-DD format for the due date.")
+            return
+
+        if task_id is None:
+            helper.add_task(clean_name, desc_field.value, freq, target_due)
+        else:
+            helper.update_task(task_id, clean_name, desc_field.value, freq, target_due)
+
+        on_saved()
+        close()
+        ctx["notify"](f"Saved '{clean_name}'!")
+
+    dialog = ft.AlertDialog(
+        title=ft.Text("New Recurring Task" if task_id is None else "Edit Task"),
+        content=ft.Column(
+            tight=True,
+            scroll=ft.ScrollMode.AUTO,
+            controls=[name_field, desc_field, freq_field, due_field],
+        ),
+        actions=[
+            ft.TextButton("Cancel", on_click=close),
+            ft.FilledButton("Save", on_click=save),
+        ],
+    )
+    ctx["show_dialog"](dialog)
+

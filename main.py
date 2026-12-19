@@ -4,6 +4,7 @@ import traceback
 import flet as ft
 import helper
 from views import build_grocery_tab, build_recipes_tab
+from views import build_grocery_tab, build_recipes_tab, build_tasks_tab
 
 
 def main(page: ft.Page):
@@ -34,15 +35,20 @@ def main(page: ft.Page):
 
         grocery_view, refresh_groceries = build_grocery_tab(ctx)
         recipes_view, refresh_recipes = build_recipes_tab(ctx, refresh_groceries)
+        tasks_view, refresh_tasks = build_tasks_tab(ctx)
 
         def on_nav_change(e):
-            is_recipes = e.control.selected_index == 0
-            recipes_view.visible = is_recipes
-            grocery_view.visible = not is_recipes
-            if is_recipes:
+            idx = e.control.selected_index
+            recipes_view.visible = idx == 0
+            grocery_view.visible = idx == 1
+            tasks_view.visible = idx == 2
+
+            if idx == 0:
                 refresh_recipes()
-            else:
+            elif idx == 1:
                 refresh_groceries()
+            else:
+                refresh_tasks()
             page.update()
 
         page.navigation_bar = ft.NavigationBar(
@@ -51,6 +57,7 @@ def main(page: ft.Page):
             destinations=[
                 ft.NavigationBarDestination(icon=ft.Icons.MENU_BOOK, label="Recipes"),
                 ft.NavigationBarDestination(icon=ft.Icons.SHOPPING_CART, label="Grocery List"),
+                ft.NavigationBarDestination(icon=ft.Icons.EVENT_REPEAT, label="Tasks"),
             ],
         )
 
@@ -62,13 +69,16 @@ def main(page: ft.Page):
                     padding=ft.Padding.only(top=28),
                     content=ft.Stack(
                         expand=True,
-                        controls=[recipes_view, grocery_view],
+                        controls=[recipes_view, grocery_view, tasks_view],
                     ),
                 ),
             )
         )
         refresh_recipes()
         refresh_groceries()
+        refresh_tasks()
+
+
     except Exception:
         page.controls.clear()
         page.add(

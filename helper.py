@@ -2,6 +2,11 @@ import json
 import os
 import re
 import sqlite3
+from datetime import date, timedelta
+import json
+import os
+import re
+import sqlite3
 
 APP_DATA_DIR = os.getenv("FLET_APP_STORAGE_DATA") or os.path.expanduser("~")
 os.makedirs(APP_DATA_DIR, exist_ok=True)
@@ -14,6 +19,7 @@ DB_PATH = os.path.join(APP_DATA_DIR, "recipes.db")
 def init_db():
     # initialize the database: recipes, ingredients, grocery items, and a default recipe
     with sqlite3.connect(DB_PATH) as conn:
+        # recipe SQL bd
         conn.execute("""
             CREATE TABLE IF NOT EXISTS recipes (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -24,6 +30,8 @@ def init_db():
         cols = [r[1] for r in conn.execute("PRAGMA table_info(recipes)").fetchall()]
         if "tags" not in cols:
             conn.execute("ALTER TABLE recipes ADD COLUMN tags TEXT DEFAULT ''")
+
+        # ingredients db
         conn.execute("""
             CREATE TABLE IF NOT EXISTS recipe_ingredients (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -33,6 +41,8 @@ def init_db():
                 FOREIGN KEY (recipe_id) REFERENCES recipes (id) ON DELETE CASCADE
             )
         """)
+
+        # grocery db
         conn.execute("""
             CREATE TABLE IF NOT EXISTS grocery_items (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -41,6 +51,22 @@ def init_db():
                 is_checked INTEGER DEFAULT 0
             )
         """)
+
+        # recuring tasks db
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS tasks (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                description TEXT DEFAULT '',
+                frequency_days INTEGER NOT NULL,
+                due_date TEXT NOT NULL,
+                is_completed INTEGER DEFAULT 0
+            )
+        """)
+        t_cols = [r[1] for r in conn.execute("PRAGMA table_info(tasks)").fetchall()]
+        if "is_completed" not in t_cols:
+            conn.execute("ALTER TABLE tasks ADD COLUMN is_completed INTEGER DEFAULT 0")
+
         g_cols = [r[1] for r in conn.execute("PRAGMA table_info(grocery_items)").fetchall()]
 
         if "tags" not in g_cols:
@@ -334,3 +360,55 @@ def parse_ingredients(text: str) -> list[tuple[str, str]]:
 def format_ingredients(rows) -> str:
     return "\n".join(f"{name}, {qty}" if qty else name for _, name, qty in rows)
   
+
+# task functions
+# --------------
+
+def get_tasks():
+    with sqlite3.connect(DB_PATH) as conn:
+        return conn.execute(
+            "SELECT id, name, COALESCE(description, ''), frequency_days, due_date, is_completed "
+            "FROM tasks ORDER BY is_completed ASC, due_date ASC, id DESC"
+        ).fetchall()
+
+def add_task(name: str, description: str, frequency_days: int, due_date: str | None = None):
+    target_date = due_date or date.today().isoformat()
+    with sqlite3.connect(DB_PATH) as conn:
+        conn.execute(
+            "INSERT INTO tasks (name, description, frequency_days, due_date, is_completed) VALUES (?, ?, ?, ?, 0)",
+            (name.strip(), description.strip(), frequency_days, target_date),
+        )
+
+def update_task(task_id: int, name: str, description: str, frequency_days: int, due_date: str):
+    with sqlite3.connect(DB_PATH) as conn:
+        conn.execute(
+            "UPDATE tasks SET name = ?, description = ?, frequency_days = ?, due_date = ? WHERE id = ?",
+            (name.strip(), description.strip(), frequency_days, due_date, task_id),
+        )
+
+def complete_recurring_task(task_id: int) -> str:
+    today_str = date.today().isoformat()
+    with sqlite3.connect(DB_PATH) as conn:
+        row = conn.execute(
+            "SELECT name, COALESCE(description, ''), frequency_days FROM tasks WHERE id = ?",
+            (task_id,),
+        ).fetchone()
+        if not row:
+            return today_str
+
+        name, description, freq_days = row
+        conn.execute("UPDATE tasks SET is_completed = 1 WHERE id = ?", (task_id,))
+        conn.execute(
+            "INSERT INTO tasks (name, description, frequency_days, due_date, is_completed) VALUES (?, ?, ?, ?, 0)",
+            (name, description, freq_days, (date.today() + timedelta(days=freq_days)).isoformat()),
+        )
+    return today_str
+
+def clear_completed_tasks():
+    with sqlite3.connect(DB_PATH) as conn:
+        conn.execute("DELETE FROM tasks WHERE is_completed = 1")
+
+def delete_task(task_id: int):
+    with sqlite3.connect(DB_PATH) as conn:
+        conn.execute("DELETE FROM tasks WHERE id = ?", (task_id,))
+

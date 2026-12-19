@@ -7,6 +7,17 @@ from dialogs import (
     open_recipe_dialog,
     open_recipe_form,
 )
+from datetime import date
+import flet as ft
+import helper
+from dialogs import (
+    confirm_action,
+    open_import_dialog,
+    open_grocery_tag_dialog,
+    open_recipe_dialog,
+    open_recipe_form,
+    open_task_form,
+)
 
 
 
@@ -250,3 +261,144 @@ def build_grocery_tab(ctx):
         ],
     )
     return view, refresh
+
+# recurring tasks tab
+def build_tasks_tab(ctx):
+    page = ctx["page"]
+    tasks_column = ft.Column(spacing=8, scroll=ft.ScrollMode.AUTO, expand=True)
+
+    def refresh():
+        tasks_column.controls.clear()
+        rows = helper.get_tasks()
+        today_str = date.today().isoformat()
+
+        if not rows:
+            tasks_column.controls.append(
+                ft.Text("No recurring tasks yet.", color=ft.Colors.GREY_600)
+            )
+
+        for t_id, name, desc, freq_days, due_str, is_completed in rows:
+            done = bool(is_completed)
+
+            if done:
+                due_color = ft.Colors.GREY_500
+                due_label = f"Completed (was due {due_str})"
+                title_style = ft.TextStyle(
+                    decoration=ft.TextDecoration.LINE_THROUGH,
+                    color=ft.Colors.GREY_500,
+                )
+            else:
+                title_style = None
+                if due_str < today_str:
+                    due_color = ft.Colors.RED_700
+                    due_label = f"Overdue ({due_str})"
+                elif due_str == today_str:
+                    due_color = ft.Colors.ORANGE_800
+                    due_label = f"Due today ({due_str})"
+                else:
+                    due_color = ft.Colors.GREY_700
+                    due_label = f"Due {due_str}"
+
+            subtitle_parts = [f"{due_label} • Every {freq_days}d"]
+            if desc:
+                subtitle_parts.append(desc)
+
+            tasks_column.controls.append(
+                ft.Card(
+                    content=ft.Row(
+                        alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                        controls=[
+                            ft.Checkbox(
+                                value=done,
+                                disabled=done,
+                                on_change=lambda e, tid=t_id, n=name: on_complete(tid, n),
+                            ),
+                            ft.Column(
+                                expand=True,
+                                spacing=2,
+                                controls=[
+                                    ft.Text(
+                                        name,
+                                        weight=ft.FontWeight.W_600,
+                                        style=title_style,
+                                    ),
+                                    ft.Text(
+                                        "\n".join(subtitle_parts),
+                                        size=12,
+                                        color=due_color,
+                                        style=title_style,
+                                    ),
+                                ],
+                            ),
+                            ft.IconButton(
+                                icon=ft.Icons.EDIT_OUTLINED,
+                                icon_size=20,
+                                tooltip="Edit task",
+                                visible=not done,
+                                on_click=lambda e, tid=t_id, n=name, d=desc, f=freq_days, due=due_str: open_task_form(
+                                    ctx, refresh, tid, n, d, f, due
+                                ),
+                            ),
+                            ft.IconButton(
+                                icon=ft.Icons.DELETE_OUTLINE,
+                                icon_size=20,
+                                icon_color=ft.Colors.RED_600,
+                                tooltip="Delete task",
+                                on_click=lambda e, tid=t_id, n=name: on_delete(tid, n),
+                            ),
+                        ],
+                    )
+                )
+            )
+        page.update()
+
+    def on_complete(task_id: int, name: str):
+        new_due = helper.complete_recurring_task(task_id)
+        refresh()
+        ctx["notify"](f"Completed '{name}'. New task created ({new_due}).")
+
+    def on_clear_completed(e):
+        helper.clear_completed_tasks()
+        refresh()
+        ctx["notify"]("Cleared completed tasks.")
+
+    def on_delete(task_id: int, name: str):
+        def do_delete():
+            helper.delete_task(task_id)
+            refresh()
+            ctx["notify"](f"Deleted '{name}'.")
+
+        confirm_action(
+            ctx,
+            "Delete Task?",
+            f"Are you sure you want to delete '{name}'?",
+            do_delete,
+        )
+
+    view = ft.Column(
+        expand=True,
+        visible=False,
+        controls=[
+            ft.Row(
+                alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                controls=[
+                    ft.Text("Recurring Tasks", weight=ft.FontWeight.BOLD, size=18),
+                    ft.Row(
+                        spacing=4,
+                        controls=[
+                            ft.TextButton("Clear Completed", on_click=on_clear_completed),
+                            ft.FilledButton(
+                                "New Task",
+                                icon=ft.Icons.ADD,
+                                on_click=lambda e: open_task_form(ctx, refresh),
+                            ),
+                        ],
+                    ),
+                ],
+            ),
+            ft.Divider(),
+            tasks_column,
+        ],
+    )
+    return view, refresh
+
