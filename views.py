@@ -17,6 +17,7 @@ from dialogs import (
     open_recipe_dialog,
     open_recipe_form,
     open_task_form,
+    open_task_import_dialog,
 )
 
 
@@ -375,6 +376,10 @@ def build_tasks_tab(ctx):
             do_delete,
         )
 
+    async def on_export(e):
+        await ft.Clipboard().set(helper.export_tasks_to_json())
+        ctx["notify"]("Copied tasks JSON to clipboard.")
+
     view = ft.Column(
         expand=True,
         visible=False,
@@ -382,11 +387,21 @@ def build_tasks_tab(ctx):
             ft.Row(
                 alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
                 controls=[
-                    ft.Text("Recurring Tasks", weight=ft.FontWeight.BOLD, size=18),
+                    ft.Text("Tasks", weight=ft.FontWeight.BOLD, size=18),
                     ft.Row(
                         spacing=4,
                         controls=[
-                            ft.TextButton("Clear Completed", on_click=on_clear_completed),
+                            ft.TextButton("Clear Done", on_click=on_clear_completed),
+                            ft.IconButton(
+                                icon=ft.Icons.UPLOAD,
+                                on_click=lambda e: open_task_import_dialog(ctx, refresh),
+                                tooltip="Import JSON",
+                            ),
+                            ft.IconButton(
+                                icon=ft.Icons.DOWNLOAD,
+                                on_click=on_export,
+                                tooltip="Export JSON",
+                            ),
                             ft.FilledButton(
                                 "New Task",
                                 icon=ft.Icons.ADD,

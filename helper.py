@@ -412,3 +412,76 @@ def delete_task(task_id: int):
     with sqlite3.connect(DB_PATH) as conn:
         conn.execute("DELETE FROM tasks WHERE id = ?", (task_id,))
 
+def export_tasks_to_json() -> str:
+    data = []
+    for _, name, desc, freq_days, due_date, is_completed in get_tasks():
+        if is_completed:
+            continue
+        item = {
+            "name": name,
+            "frequency_days": freq_days,
+            "due_date": due_date,
+        }
+        if desc and desc.strip():
+            item["description"] = desc.strip()
+        data.append(item)
+    return json.dumps(data, separators=(",", ":"), ensure_ascii=False)
+
+
+def find_active_task_id_by_name(name: str) -> int | None:
+    with sqlite3.connect(DB_PATH) as conn:
+        row = conn.execute(
+            "SELECT id FROM tasks WHERE LOWER(TRIM(name)) = LOWER(?) AND is_completed = 0 ORDER BY id DESC LIMIT 1",
+            (name.strip(),),
+        ).fetchone()
+        return row[0] if row else None
+
+
+def import_tasks_from_json(raw: str, on_duplicate: str = "skip") -> tuple[int, int, int]:
+    if on_duplicate not in ("skip", "overwrite"):
+        raise ValueError("on_duplicate must be 'skip' or 'overwrite'.")
+
+    data = json.loads(raw)
+    if isinstance(data, dict):
+        data = [data]
+    if not isinstance(data, list):
+        raise ValueError("Expected a JSON list of tasks.")
+
+    added = 0
+    updated = 0
+    skipped = 0
+    today_str = date.today().isoformat()
+
+    for item in data:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name", "")).strip()
+        if not name:
+            continue
+
+        description = str(item.get("description", "")).strip()
+        try:
+            freq_days = int(item.get("frequency_days", 7))
+            if freq_days < 1:
+                freq_days = 1
+        except (TypeError, ValueError):
+            freq_days = 7
+
+        due_date = str(item.get("due_date", "")).strip() or today_str
+        try:
+            date.fromisoformat(due_date)
+        except ValueError:
+            due_date = today_str
+
+        existing_id = find_active_task_id_by_name(name)
+        if existing_id is None:
+            add_task(name, description, freq_days, due_date)
+            added += 1
+        elif on_duplicate == "overwrite":
+            update_task(existing_id, name, description, freq_days, due_date)
+            updated += 1
+        else:
+            skipped += 1
+
+    return added, updated, skipped
+

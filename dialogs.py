@@ -338,3 +338,51 @@ def open_task_form(
     )
     ctx["show_dialog"](dialog)
 
+def open_task_import_dialog(ctx, on_imported):
+    page = ctx["page"]
+    json_field = ft.TextField(
+        label="Paste tasks JSON",
+        multiline=True,
+        min_lines=6,
+        max_lines=12,
+    )
+    dup_mode = ft.RadioGroup(
+        value="skip",
+        content=ft.Row(
+            controls=[
+                ft.Radio(value="skip", label="Skip duplicates"),
+                ft.Radio(value="overwrite", label="Overwrite"),
+            ]
+        ),
+    )
+
+    def close(e=None):
+        dialog.open = False
+        page.update()
+
+    def do_import(e):
+        raw = json_field.value.strip()
+        if not raw:
+            return
+        try:
+            added, updated, skipped = helper.import_tasks_from_json(
+                raw,
+                on_duplicate=dup_mode.value or "skip",
+            )
+        except (json.JSONDecodeError, ValueError) as err:
+            ctx["notify"](f"Invalid JSON: {err}")
+            return
+        on_imported()
+        close()
+        ctx["notify"](f"Added {added}, updated {updated}, skipped {skipped}.")
+
+    dialog = ft.AlertDialog(
+        title=ft.Text("Import Tasks"),
+        content=ft.Column(tight=True, controls=[dup_mode, json_field]),
+        actions=[
+            ft.TextButton("Cancel", on_click=close),
+            ft.FilledButton("Import", on_click=do_import),
+        ],
+    )
+    ctx["show_dialog"](dialog)
+
